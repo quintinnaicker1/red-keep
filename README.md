@@ -19,7 +19,7 @@ You can also just open `index.html` on a computer.
 
 ## Pictures
 
-- **Picture service** sends scene descriptions to `image.pollinations.ai`, an older address that needs no key. It may be slow, limited or withdrawn; the game then shows its own scenery.
+- **Picture service** sends scene descriptions to `image.pollinations.ai`, an older address that needs no key. It allows one free picture every 45 seconds, so the game queues requests and shows a countdown. Pictures carry a small watermark. The service may be slow or withdrawn; the game then shows its own scenery.
 - **Drawn by the AI** asks the storyteller for a drawing, which uses one extra request each time.
 - **Simple scenery** is made on the device.
 

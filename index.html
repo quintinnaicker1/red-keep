@@ -208,6 +208,7 @@ function tidy(txt,w,h){const i=txt.indexOf('<svg');if(i<0)return'';const cut=txt
 let games={},g=null,busy=false,rolling=false;const KEY='redkeep-saves';
 try{games=JSON.parse(localStorage[KEY]||'{}')}catch{}
 const local=()=>{try{localStorage[KEY]=JSON.stringify(games)}catch(e){console.warn('save',e)}};
+const scrub=()=>Object.values(games).forEach(x=>x.log?.forEach(t=>{delete t.painting;delete t.status}));
 function save(){if(!g)return;g.at=Date.now();let n=0;for(let i=g.log.length-1;i>=0;i--)if(g.log[i].svg&&++n>14)delete g.log[i].svg;if(g.log.length>160)g.log.splice(0,g.log.length-160);games[g.id]=g;local()}
 /* ---- who tells the story: built-in tales, OpenRouter, or any OpenAI-style service ---- */
 const CK='redkeep-config';let cfg={who:'local',art:'photo',orKey:'',orModel:'openrouter/free',url:'http://localhost:11434/v1',key:'',model:''};
@@ -322,8 +323,8 @@ function draw(t){const e=el('article','turn '+t.who);t.id??=Math.random().toStri
  if(t.fx?.length){const f=el('div','fx');t.fx.forEach(x=>f.append(el('span','',x)));e.append(f)}
  if(t.foe){const f=el('div','foe'),d=el('div'),h=el('div','hp'),i=el('i');d.append(el('span','',t.foe.name),el('span','',t.foe.hp?`${t.foe.hp} / ${t.foe.max}`:'Defeated'));h.style.display='block';i.style.width=100*t.foe.hp/t.foe.max+'%';h.append(i);f.append(d,h);e.append(f)}
  return e}
-function plate(t){const f=el('div','plate'),i=el('img');i.alt=t.picture;const fb=uri(scenery(t.biome,t.place));i.src=t.img||(t.svg?uri(t.svg):fb);i.onerror=()=>{i.onerror=null;i.src=fb};f.append(i);
- if(t.painting)f.append(el('span','','Painting the scene…'));
+function plate(t){const f=el('div','plate'),i=el('img');i.alt=t.picture;const fb=uri(scenery(t.biome,t.place));i.src=t.img||(t.svg?uri(t.svg):fb);i.loading='lazy';i.onerror=()=>{i.onerror=null;i.src=fb;if(t.img&&!t.painting&&canPaint()&&!f.querySelector('button')){const b=el('button','','Paint this');b.onclick=()=>paint(t);f.append(b)}};f.append(i);
+ if(t.painting)f.append(el('span','',t.status||'Painting the scene…'));
  else if(!t.svg&&!t.img&&canPaint()){if(t.miss)f.append(el('span','',t.miss));const b=el('button','','Paint this');b.onclick=()=>paint(t);f.append(b)}
  return f}
 const node=t=>document.querySelector(`[data-t="${t.id}"]`);
@@ -408,7 +409,7 @@ function split(s){let head=null,body=s.replace(/^\s*(?:```\w*\s*)?(?:1[).]\s*)?/
 async function tell(){if(busy)return;const me=g,ask=me.log.at(-1);busy=true;acts();
  stop=new AbortController;const t={who:'gm',text:'',id:Math.random().toString(36).slice(2)},e=draw(t),w=el('p','wait',me.log.length==1?'Setting the table…':'The storyteller considers…');e.append(w);$('log').append(e);
  const y=node(ask);(me.log.length>1&&y?y:e).scrollIntoView({block:'start'});let headed=false;
- const head=h=>{if(headed||!h)return;headed=true;t.place=String(h.place||me.place).slice(0,60);t.biome=BIO[h.biome]?h.biome:'castle';if(g===me)$('where').textContent=t.place;if(h.picture||!me.place){t.picture=String(h.picture||t.place).slice(0,400);replate(t);if(me.pics!='off'&&canPaint())paint(t,me)}};
+ const head=h=>{if(headed||!h)return;headed=true;t.place=String(h.place||me.place).slice(0,60);t.biome=BIO[h.biome]?h.biome:'castle';if(g===me)$('where').textContent=t.place;if(h.picture||!me.place){t.picture=String(h.picture||t.place).slice(0,400);replate(t);if(me.pics!='off'&&canPaint())paint(t,me,true)}};
  try{const r=await sample(brief(),{cache:false,signal:stop.signal,onText:({text})=>{const s=split(text);head(s.head);if(s.story){w.remove();paras(e.querySelector('.tale'),s.story)}}});
   const s=split(r.text);head(s.head);if(!s.story)throw Error('empty');let d={};try{d=JSON.parse(s.tail.slice(s.tail.indexOf('{'),s.tail.lastIndexOf('}')+1))}catch{}
   t.text=s.story;apply(me,t,d,ask);me.log.push(t);busy=false;games[me.id]=me;me.at=Date.now();
@@ -433,18 +434,29 @@ Draw back to front so it looks right while it appears: full background first, th
 async function art(prompt,w,h,onPart){let last=0;const r=await sample(`${prompt}\nCanvas: <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">.\n${STYLE}`,{cache:false,onText:({text})=>{const n=Date.now();if(n-last>1100){last=n;const s=tidy(text,w,h);if(s)onPart(s)}}});const s=tidy(r.text,w,h);if(!s)throw Error('no art');return s}
 const show=async(img,s)=>{const p=new Image;p.src=uri(s);try{await p.decode();if(img())img().src=p.src}catch{}};
 const photoUrl=(p,w,h)=>`https://image.pollinations.ai/prompt/${encodeURIComponent(p.slice(0,500)+'. Rich gouache fantasy storybook illustration, dramatic light, no text')}?width=${w}&height=${h}&seed=${R(999999)}&nologo=true`;
-const photo=(p,w,h)=>new Promise((ok,no)=>{const u=photoUrl(p,w,h),i=new Image,k=setTimeout(()=>{i.src='';no(Error('slow'))},90000);i.onload=()=>{clearTimeout(k);ok(u)};i.onerror=()=>{clearTimeout(k);no(Error('no picture'))};i.src=u});
-async function paint(t,me=g){if(t.painting||!canPaint())return;t.painting=true;delete t.miss;replate(t);let svg='';
- try{if(cfg.art=='photo')t.img=await photo(`${t.picture}. Place: ${t.place}`,1024,576);else svg=await art(`Illustrate this moment from a ${me.tone.toLowerCase()} fantasy adventure as one SVG: ${t.picture}\nPlace: ${t.place}. If the hero is in view, they are a ${me.hero.cls.toLowerCase()}${me.hero.about?' ('+me.hero.about+')':''}.`,640,360,s=>show(()=>node(t)?.querySelector('.plate img'),s))}catch(e){console.warn(e);t.miss=e?.code=='rate_limited'?'Usage limit reached':'The picture didn’t arrive'}
- delete t.painting;if(svg)t.svg=svg;if(g===me){replate(t);if(me.log.includes(t))save()}else if(me.log.includes(t)&&games[me.id]){me.at=Date.now();local()}}
-$('now').onclick=()=>{const t=g.log.findLast(x=>x.who=='gm');if(!t)return;$('sheet').classList.remove('on');if(!t.picture)t.picture=t.text.slice(-380);t.place??=g.place;delete t.svg;delete t.img;paint(t);node(t)?.scrollIntoView({block:'start'})};
+/* The free picture service allows one picture every 45 seconds, so requests queue, count down and retry. */
+const GAP=47000,PK='redkeep-lastpic',nap=n=>new Promise(r=>setTimeout(r,n));let lastPic=0,line=Promise.resolve();try{lastPic=Math.min(Date.now(),+localStorage[PK]||0)}catch{}
+const stamp=()=>{lastPic=Date.now();try{localStorage[PK]=lastPic}catch{}};
+const loadPic=u=>new Promise((ok,no)=>{const i=new Image,k=setTimeout(()=>{i.onload=i.onerror=null;i.src='';no(fail('slow','slow'))},90000);i.onload=()=>{clearTimeout(k);ok(u)};i.onerror=()=>{clearTimeout(k);no(fail('pic','refused'))};i.src=u});
+function photo(p,w,h,say,live){const job=line.then(async()=>{for(let n=0;;n++){
+  for(let left;(left=lastPic+GAP-Date.now())>0;){if(!live())throw fail('stale','skipped');say(`Next free picture in ${Math.ceil(left/1000)}s`);await nap(Math.min(left,1000))}
+  if(!live())throw fail('stale','skipped');say('Painting the scene…');stamp();
+  try{const u=await loadPic(photoUrl(p,w,h));stamp();return u}catch(e){stamp();if(e.code=='slow'||n>=2)throw e}}});line=job.catch(()=>{});return job}
+let wanted=null;
+async function paint(t,me=g,auto=false){if(t.painting||!canPaint())return;t.status='Painting the scene…';t.painting=true;delete t.miss;replate(t);let svg='';
+ const say=x=>{t.status=x;const n=node(t)?.querySelector('.plate span');if(n)n.textContent=x};
+ /* an automatic picture gives up its place once a newer scene wants one */
+ const live=()=>g===me&&(!auto||wanted===t);if(auto)wanted=t;
+ try{if(cfg.art=='photo'){t.img=await photo(`${t.picture}. Place: ${t.place}`,1024,576,say,live);delete t.svg}else svg=await art(`Illustrate this moment from a ${me.tone.toLowerCase()} fantasy adventure as one SVG: ${t.picture}\nPlace: ${t.place}. If the hero is in view, they are a ${me.hero.cls.toLowerCase()}${me.hero.about?' ('+me.hero.about+')':''}.`,640,360,s=>show(()=>node(t)?.querySelector('.plate img'),s))}catch(e){console.warn(e);t.miss=e?.code=='rate_limited'?'Usage limit reached':e?.code=='stale'?'':e?.code=='slow'?'The picture service is too slow just now':'The picture service refused. Try again in a minute'}
+ delete t.painting;delete t.status;if(svg){t.svg=svg;delete t.img}if(g===me){replate(t);if(me.log.includes(t))save()}else if(me.log.includes(t)&&games[me.id]){me.at=Date.now();local()}}
+$('now').onclick=()=>{const t=g.log.findLast(x=>x.who=='gm');if(!t)return;$('sheet').classList.remove('on');if(!t.picture)t.picture=t.text.slice(-380);t.place??=g.place;paint(t);node(t)?.scrollIntoView({block:'start'})};
 $('face').onclick=async()=>{const me=g,b=$('face');if(!canPaint())return;b.disabled=true;b.textContent='Painting…';let i=$('port').querySelector('img');if(!i){i=el('img');i.alt='Portrait in progress';$('port').append(i)}$('sheet').scrollTop=0;
- try{const s=cfg.art=='photo'?await photo(`Head and shoulders portrait of ${me.hero.name}, a fantasy ${me.hero.cls.toLowerCase()}. ${me.hero.about}`,640,640):await art(`Paint a head-and-shoulders portrait, as one SVG, of ${me.hero.name}, a fantasy ${me.hero.cls.toLowerCase()}. ${me.hero.about} The face is large, well proportioned and expressive, with a simple background from: ${me.world}.`,480,480,s=>show(()=>g===me&&$('port').querySelector('img'),s));me.hero.face=s;b.textContent='Paint my hero again'}catch(e){b.textContent='Didn’t finish. Try again'}
+ try{const s=cfg.art=='photo'?await photo(`Head and shoulders portrait of ${me.hero.name}, a fantasy ${me.hero.cls.toLowerCase()}. ${me.hero.about}`,640,640,x=>b.textContent=x.replace('the scene','your hero'),()=>g===me):await art(`Paint a head-and-shoulders portrait, as one SVG, of ${me.hero.name}, a fantasy ${me.hero.cls.toLowerCase()}. ${me.hero.about} The face is large, well proportioned and expressive, with a simple background from: ${me.world}.`,480,480,s=>show(()=>g===me&&$('port').querySelector('img'),s));me.hero.face=s;b.textContent='Paint my hero again'}catch(e){b.textContent='Didn’t finish. Try again'}
  b.disabled=false;if(g===me){save();sheet()}};
 
 $('exp').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(games)],{type:'application/json'}));a.download='red-keep-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
-$('imp').onclick=()=>$('impf').click();$('impf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{let n=0;for(const v of Object.values(JSON.parse(await f.text())))if(typeof v?.id=='string'&&v.hero?.name&&Array.isArray(v.log)&&!(games[v.id]?.at>=v.at)){games[v.id]=v;n++}local();home();$('homeMsg').textContent=n?`Restored ${n} campaign${n>1?'s':''}.`:'Nothing newer in that backup.'}catch{$('homeMsg').textContent='That file is not a Red Keep backup.'}};
-setup();home();returned();
+$('imp').onclick=()=>$('impf').click();$('impf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{let n=0;for(const v of Object.values(JSON.parse(await f.text())))if(typeof v?.id=='string'&&v.hero?.name&&Array.isArray(v.log)&&!(games[v.id]?.at>=v.at)){games[v.id]=v;n++}scrub();local();home();$('homeMsg').textContent=n?`Restored ${n} campaign${n>1?'s':''}.`:'Nothing newer in that backup.'}catch{$('homeMsg').textContent='That file is not a Red Keep backup.'}};
+scrub();setup();home();returned();
 }
 </script>
 </body>
