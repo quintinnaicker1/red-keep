@@ -21,6 +21,10 @@ You can also just open `index.html` on a computer.
 
 Tap **Save hero** on the character sheet to add a hero to *Your heroes* on the start page. They then keep up with that campaign and can start new ones with their level, gear, gold and guild rank. **Share** gives a code that adds a copy of the hero in any browser.
 
+## Difficulty
+
+Choose **Easy**, **Normal** or **Hard** when you begin, and change it at any time on the character sheet. On Easy, rolls are kinder, foes are weaker and a hero who falls is carried home for some gold. The numbers are in `LEVELS` in `index.html`.
+
 ## Towns
 
 - **Blacksmith** sells weapons and armour for your class and improves what you wear.
